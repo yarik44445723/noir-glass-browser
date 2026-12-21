@@ -8,14 +8,21 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
 import android.os.Environment
-import android.webkit.*
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -24,9 +31,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,10 +93,17 @@ fun NoirGlassBrowserApp() {
         if (trimmed.isEmpty()) return
         focusManager.clearFocus()
 
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
         val targetUrl = when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
-            else -> "https://ya.ru{URLEncoder.encode(trimmed, "UTF-8")}"
+            else -> Uri.Builder()
+                .scheme("https")
+                .authority("ya.ru")
+                .appendPath("search")
+                .appendQueryParameter("text", trimmed)
+                .build()
+                .toString()
         }
 
         currentUrl = targetUrl
@@ -123,7 +143,11 @@ fun NoirGlassBrowserApp() {
                 keyboardActions = KeyboardActions(onSearch = { executeSearch(searchQuery) }),
                 decorationBox = { innerTextField ->
                     if (searchQuery.isEmpty()) {
-                        Text("Поиск в Яндексе или URL...", color = Color(0xFF94A3B8), fontSize = 15.sp)
+                        Text(
+                            text = "Поиск в Яндексе или URL...",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 15.sp
+                        )
                     }
                     innerTextField()
                 },
@@ -134,8 +158,9 @@ fun NoirGlassBrowserApp() {
                 onClick = {
                     if (!isVpnActive) {
                         val intent = VpnService.prepare(context)
-                        if (intent != null) vpnLauncher.launch(intent)
-                        else {
+                        if (intent != null) {
+                            vpnLauncher.launch(intent)
+                        } else {
                             isVpnActive = true
                             context.startService(Intent(context, NoirVpnService::class.java))
                             Toast.makeText(context, "VPN подключён", Toast.LENGTH_SHORT).show()
@@ -159,16 +184,21 @@ fun NoirGlassBrowserApp() {
         if (progress in 1..99 && !isHomeScreen) {
             LinearProgressIndicator(
                 progress = { progress / 100f },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
                 color = Color(0xFF38BDF8),
                 trackColor = Color.Transparent
             )
         }
 
         // Основная область с плавной анимацией переключения
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // WebView
-            androidx.compose.animation.AnimatedVisibility(
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            AnimatedVisibility(
                 visible = !isHomeScreen,
                 enter = fadeIn(tween(350)) + scaleIn(initialScale = 0.96f, animationSpec = tween(350)),
                 exit = fadeOut(tween(250))
@@ -203,31 +233,4 @@ fun NoirGlassBrowserApp() {
                                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                     setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                                 }
-                                (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                                Toast.makeText(ctx, "Загрузка началась", Toast.LENGTH_SHORT).show()
-                            }
-                            webViewRef = this
-                            if (currentUrl.isNotEmpty()) loadUrl(currentUrl)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            // Стартовый экран с поиском Яндекса по центру
-            androidx.compose.animation.AnimatedVisibility(
-                visible = isHomeScreen,
-                enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { 40 }),
-                exit = fadeOut(tween(250))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "NOIR GLASS",
-                        color = Color.White,
-
+                                val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
