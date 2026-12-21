@@ -1,180 +1,233 @@
 package com.noir.glassbrowser
 
-import android.app.AlertDialog
+import android.app.Activity
+import android.app.DownloadManager
 import android.content.Context
-import android.graphics.*
-import android.graphics.drawable.GradientDrawable
+import android.content.Intent
+import android.net.Uri
+import android.net.VpnService
 import android.os.Bundle
-import android.view.*
-import android.view.inputmethod.EditorInfo
+import android.os.Environment
 import android.webkit.*
-import android.widget.*
-import androidx.appcompat.app.AppCompatActivity
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import java.net.URLEncoder
 
-class MainActivity : AppCompatActivity() {
-
-    private lateinit var webView: WebView
-    private lateinit var urlInput: EditText
-    private lateinit var progressBar: ProgressBar
-    private var isGrayscale = true
-    private var searchEngine = "yandex"
-
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.parseColor("#121214")
-        window.navigationBarColor = Color.parseColor("#121214")
-
-        val prefs = getSharedPreferences("noir_prefs", Context.MODE_PRIVATE)
-        isGrayscale = prefs.getBoolean("grayscale", true)
-        searchEngine = prefs.getString("engine", "yandex") ?: "yandex"
-
-        // Корневой контейнер
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#121214")) }
-
-        // WebView (Chromium)
-        webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+        setContent {
+            NoirGlassBrowserApp()
         }
-        applyFilter()
-        root.addView(webView, FrameLayout.LayoutParams(-1, -1))
-
-        // Индикатор загрузки
-        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressDrawable.setColorFilter(Color.parseColor("#E4E4E7"), PorterDuff.Mode.SRC_IN)
-        }
-        root.addView(progressBar, FrameLayout.LayoutParams(-1, 8))
-
-        // Плавающая панель "Матовое стекло" снизу
-        val glassPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(24, 16, 24, 16)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC1E1E22")) // Полупрозрачный графит
-                cornerRadius = 64f
-                setStroke(2, Color.parseColor("#4DFFFFFF")) // Стеклянный блик по краю
-            }
-            elevation = 16f
-        }
-
-        fun makeGlassBtn(label: String, onClick: () -> Unit): TextView {
-            return TextView(this).apply {
-                text = label
-                textSize = 18f
-                setTextColor(Color.parseColor("#F4F4F5"))
-                gravity = Gravity.CENTER
-                setPadding(24, 12, 24, 12)
-                setOnClickListener { onClick() }
-            }
-        }
-
-        val btnBack = makeGlassBtn("←") { if (webView.canGoBack()) webView.goBack() }
-        val btnForward = makeGlassBtn("→") { if (webView.canGoForward()) webView.goForward() }
-
-        urlInput = EditText(this).apply {
-            hint = "Поиск в Яндексе или адрес..."
-            setHintTextColor(Color.parseColor("#8E8E93"))
-            setTextColor(Color.parseColor("#FFFFFF"))
-            textSize = 14f
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setPadding(32, 16, 32, 16)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#26FFFFFF")) // Светлое матовое стекло
-                cornerRadius = 48f
-            }
-            setOnEditorActionListener { _, id, _ ->
-                if (id == EditorInfo.IME_ACTION_GO) { loadQuery(text.toString()); true } else false
-            }
-        }
-
-        val btnSettings = makeGlassBtn("⚙") { showSettingsDialog() }
-
-        glassPanel.addView(btnBack)
-        glassPanel.addView(btnForward)
-        glassPanel.addView(urlInput, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(12, 0, 12, 0) })
-        glassPanel.addView(btnSettings)
-
-        val panelParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(28, 0, 28, 36)
-        }
-        root.addView(glassPanel, panelParams)
-        setContentView(root)
-
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(v: WebView?, url: String?) { urlInput.setText(url) }
-        }
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(v: WebView?, p: Int) {
-                progressBar.progress = p
-                progressBar.visibility = if (p == 100) View.GONE else View.VISIBLE
-            }
-        }
-
-        webView.loadUrl("https://ya.ru")
-    }
-
-    private fun applyFilter() {
-        if (isGrayscale) {
-            val cm = ColorMatrix().apply { setSaturation(0f) }
-            val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(cm) }
-            webView.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
-        } else {
-            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        }
-    }
-
-    private fun loadQuery(raw: String) {
-        val q = raw.trim()
-        if (q.isEmpty()) return
-        val url = if (q.startsWith("http://") || q.startsWith("https://")) q
-        else if (q.contains(".") && !q.contains(" ")) "https://$q"
-        else {
-            val encoded = URLEncoder.encode(q, "UTF-8")
-            if (searchEngine == "yandex") "https://yandex.ru"
-            else "https://duckduckgo.com"
-        }
-        webView.loadUrl(url)
-    }
-
-    private fun showSettingsDialog() {
-        val prefs = getSharedPreferences("noir_prefs", Context.MODE_PRIVATE)
-        val items = arrayOf(
-            "Черно-белый режим: ${if (isGrayscale) "ВКЛ" else "ВЫКЛ"}",
-            "Поисковик: ${if (searchEngine == "yandex") "Яндекс" else "DuckDuckGo"}",
-            "Очистить кэш и историю",
-            "Обновить страницу"
-        )
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Настройки NOIR Glass")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> {
-                        isGrayscale = !isGrayscale
-                        prefs.edit().putBoolean("grayscale", isGrayscale).apply()
-                        applyFilter()
-                    }
-                    1 -> {
-                        searchEngine = if (searchEngine == "yandex") "ddg" else "yandex"
-                        prefs.edit().putString("engine", searchEngine).apply()
-                        Toast.makeText(this, "Выбран: ${if (searchEngine == "yandex") "Яндекс" else "DuckDuckGo"}", Toast.LENGTH_SHORT).show()
-                    }
-                    2 -> {
-                        webView.clearCache(true)
-                        webView.clearHistory()
-                        Toast.makeText(this, "Кэш очищен", Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> webView.reload()
-                }
-            }.show()
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 }
+
+@Composable
+fun NoirGlassBrowserApp() {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+
+    var isHomeScreen by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf("") }
+    var currentUrl by remember { mutableStateOf("") }
+    var progress by remember { mutableIntStateOf(0) }
+    var isVpnActive by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    val vpnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            isVpnActive = true
+            context.startService(Intent(context, NoirVpnService::class.java))
+            Toast.makeText(context, "VPN подключён", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun executeSearch(input: String) {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return
+        focusManager.clearFocus()
+
+        val targetUrl = when {
+            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
+            else -> "https://ya.ru{URLEncoder.encode(trimmed, "UTF-8")}"
+        }
+
+        currentUrl = targetUrl
+        isHomeScreen = false
+        webViewRef?.loadUrl(targetUrl)
+    }
+
+    val glassBrush = Brush.verticalGradient(
+        colors = listOf(Color(0xCC1E293B), Color(0xCC0F172A))
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF060911))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Верхняя стеклянная панель
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(glassBrush)
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                cursorBrush = SolidColor(Color(0xFF38BDF8)),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { executeSearch(searchQuery) }),
+                decorationBox = { innerTextField ->
+                    if (searchQuery.isEmpty()) {
+                        Text("Поиск в Яндексе или URL...", color = Color(0xFF94A3B8), fontSize = 15.sp)
+                    }
+                    innerTextField()
+                },
+                modifier = Modifier.weight(1f)
+            )
+
+            IconButton(
+                onClick = {
+                    if (!isVpnActive) {
+                        val intent = VpnService.prepare(context)
+                        if (intent != null) vpnLauncher.launch(intent)
+                        else {
+                            isVpnActive = true
+                            context.startService(Intent(context, NoirVpnService::class.java))
+                            Toast.makeText(context, "VPN подключён", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        isVpnActive = false
+                        context.stopService(Intent(context, NoirVpnService::class.java))
+                        Toast.makeText(context, "VPN отключён", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "VPN",
+                    tint = if (isVpnActive) Color(0xFF38BDF8) else Color(0xFF64748B)
+                )
+            }
+        }
+
+        if (progress in 1..99 && !isHomeScreen) {
+            LinearProgressIndicator(
+                progress = { progress / 100f },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = Color(0xFF38BDF8),
+                trackColor = Color.Transparent
+            )
+        }
+
+        // Основная область с плавной анимацией переключения
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // WebView
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !isHomeScreen,
+                enter = fadeIn(tween(350)) + scaleIn(initialScale = 0.96f, animationSpec = tween(350)),
+                exit = fadeOut(tween(250))
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (!url.isNullOrEmpty()) {
+                                        currentUrl = url
+                                        searchQuery = url
+                                    }
+                                }
+                            }
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    progress = newProgress
+                                }
+                            }
+                            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                                val req = DownloadManager.Request(Uri.parse(url)).apply {
+                                    setMimeType(mimeType)
+                                    addRequestHeader("User-Agent", userAgent)
+                                    val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                                    setTitle(name)
+                                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                                }
+                                (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                                Toast.makeText(ctx, "Загрузка началась", Toast.LENGTH_SHORT).show()
+                            }
+                            webViewRef = this
+                            if (currentUrl.isNotEmpty()) loadUrl(currentUrl)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Стартовый экран с поиском Яндекса по центру
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isHomeScreen,
+                enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { 40 }),
+                exit = fadeOut(tween(250))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "NOIR GLASS",
+                        color = Color.White,
+
