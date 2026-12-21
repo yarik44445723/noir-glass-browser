@@ -4,233 +4,269 @@ import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
 import android.os.Environment
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import java.net.URLEncoder
 
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity() {
+
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var topSearchInput: EditText
+    private lateinit var homeSearchInput: EditText
+    private lateinit var homeContainer: LinearLayout
+    private lateinit var webContainer: FrameLayout
+    private lateinit var webView: WebView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var btnVpn: TextView
+
+    private var isVpnActive = false
+    private var currentUrl = ""
+    private val VPN_REQUEST_CODE = 1001
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            NoirGlassBrowserApp()
-        }
-    }
-}
 
-@Composable
-fun NoirGlassBrowserApp() {
-    val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-
-    var isHomeScreen by remember { mutableStateOf(true) }
-    var searchQuery by remember { mutableStateOf("") }
-    var currentUrl by remember { mutableStateOf("") }
-    var progress by remember { mutableIntStateOf(0) }
-    var isVpnActive by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
-    val vpnLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            isVpnActive = true
-            context.startService(Intent(context, NoirVpnService::class.java))
-            Toast.makeText(context, "VPN подключён", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun executeSearch(input: String) {
-        val trimmed = input.trim()
-        if (trimmed.isEmpty()) return
-        focusManager.clearFocus()
-
-        val encoded = URLEncoder.encode(trimmed, "UTF-8")
-        val targetUrl = when {
-            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
-            trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
-            else -> Uri.Builder()
-                .scheme("https")
-                .authority("ya.ru")
-                .appendPath("search")
-                .appendQueryParameter("text", trimmed)
-                .build()
-                .toString()
-        }
-
-        currentUrl = targetUrl
-        isHomeScreen = false
-        webViewRef?.loadUrl(targetUrl)
-    }
-
-    val glassBrush = Brush.verticalGradient(
-        colors = listOf(Color(0xCC1E293B), Color(0xCC0F172A))
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF060911))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        // Верхняя стеклянная панель
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(glassBrush)
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BasicTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                cursorBrush = SolidColor(Color(0xFF38BDF8)),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { executeSearch(searchQuery) }),
-                decorationBox = { innerTextField ->
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "Поиск в Яндексе или URL...",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 15.sp
-                        )
-                    }
-                    innerTextField()
-                },
-                modifier = Modifier.weight(1f)
+        rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#060911"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
             )
+        }
 
-            IconButton(
-                onClick = {
-                    if (!isVpnActive) {
-                        val intent = VpnService.prepare(context)
-                        if (intent != null) {
-                            vpnLauncher.launch(intent)
-                        } else {
-                            isVpnActive = true
-                            context.startService(Intent(context, NoirVpnService::class.java))
-                            Toast.makeText(context, "VPN подключён", Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        isVpnActive = false
-                        context.stopService(Intent(context, NoirVpnService::class.java))
-                        Toast.makeText(context, "VPN отключён", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "VPN",
-                    tint = if (isVpnActive) Color(0xFF38BDF8) else Color(0xFF64748B)
-                )
+        buildTopBar()
+        buildMainArea()
+        buildBottomBar()
+
+        setContentView(rootLayout)
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+    }
+
+    private fun createGlassBackground(radiusDp: Int, strokeColor: String = "#33FFFFFF"): GradientDrawable {
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#CC1E293B"), Color.parseColor("#CC0F172A"))
+        ).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), Color.parseColor(strokeColor))
+        }
+    }
+
+    private fun buildTopBar() {
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = createGlassBackground(20)
+            setPadding(dp(14), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(12), dp(12), dp(12), dp(6))
             }
         }
 
-        if (progress in 1..99 && !isHomeScreen) {
-            LinearProgressIndicator(
-                progress = { progress / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = Color(0xFF38BDF8),
-                trackColor = Color.Transparent
+        topSearchInput = EditText(this).apply {
+            hint = "Поиск в Яндексе или адрес..."
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            background = null
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    performSearch(text.toString())
+                    true
+                } else false
+            }
+        }
+
+        btnVpn = TextView(this).apply {
+            text = "VPN"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+            background = createGlassBackground(12, "#3394A3B8")
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener { toggleVpn() }
+        }
+
+        topBar.addView(topSearchInput)
+        topBar.addView(btnVpn)
+        rootLayout.addView(topBar)
+    }
+
+    private fun buildMainArea() {
+        val centerBox = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
             )
         }
 
-        // Основная область с плавной анимацией переключения
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            AnimatedVisibility(
-                visible = !isHomeScreen,
-                enter = fadeIn(tween(350)) + scaleIn(initialScale = 0.96f, animationSpec = tween(350)),
-                exit = fadeOut(tween(250))
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.builtInZoomControls = true
-                            settings.displayZoomControls = false
+        // Контейнер браузера
+        webContainer = FrameLayout(this).apply {
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
 
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    if (!url.isNullOrEmpty()) {
-                                        currentUrl = url
-                                        searchQuery = url
-                                    }
-                                }
-                            }
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    progress = newProgress
-                                }
-                            }
-                            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                                val req = DownloadManager.Request(Uri.parse(url)).apply {
-                                    setMimeType(mimeType)
-                                    addRequestHeader("User-Agent", userAgent)
-                                    val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                                    setTitle(name)
-                                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                                }
-                                val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (!url.isNullOrEmpty()) {
+                        currentUrl = url
+                        topSearchInput.setText(url)
+                    }
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    progressBar.progress = newProgress
+                    progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                }
+            }
+
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                val req = DownloadManager.Request(Uri.parse(url)).apply {
+                    setMimeType(mimeType)
+                    addRequestHeader("User-Agent", userAgent)
+                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                    setTitle(fileName)
+                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                }
+                val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                dm.enqueue(req)
+                Toast.makeText(this@MainActivity, "Загрузка началась...", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(3)
+            )
+        }
+
+        webContainer.addView(webView)
+        webContainer.addView(progressBar)
+
+        // Стартовый экран с поиском Яндекса по центру
+        homeContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), 0)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val logoText = TextView(this).apply {
+            text = "NOIR GLASS"
+            setTextColor(Color.WHITE)
+            textSize = 28f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.12f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(24)
+            }
+        }
+
+        val homeSearchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = createGlassBackground(24, "#5538BDF8")
+            setPadding(dp(18), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(56)
+            )
+        }
+
+        homeSearchInput = EditText(this).apply {
+            hint = "Найдётся всё в Яндексе..."
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            background = null
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    performSearch(text.toString())
+                    true
+                } else false
+            }
+        }
+
+        val btnHomeGo = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_search)
+            setColorFilter(Color.parseColor("#38BDF8"))
+            background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener { performSearch(homeSearchInput.text.toString()) }
+        }
+
+        homeSearchBox.addView(homeSearchInput)
+        homeSearchBox.addView(btnHomeGo)
+        homeContainer.addView(logoText)
+        homeContainer.addView(homeSearchBox)
+
+        centerBox.addView(webContainer)
+        centerBox.addView(homeContainer)
+        rootLayout.addView(centerBox)
+    }
+
+    private fun buildBottomBar() {
